@@ -89,3 +89,42 @@ test('site endpoint returns 404 when no settings are published', function () {
 
     $this->getJson('/api/jed/site')->assertNotFound();
 });
+
+test('the content seeder copies all referenced images and video to the public disk', function () {
+    SiteSetting::query()->delete();
+    Section::query()->delete();
+    Highlight::query()->delete();
+    Project::query()->delete();
+    Service::query()->delete();
+
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    $this->seed(\Database\Seeders\JedContentSeeder::class);
+
+    $disk = \Illuminate\Support\Facades\Storage::disk('public');
+    $site = SiteSetting::current();
+
+    foreach (SiteSetting::MEDIA as $field) {
+        if ($site->{$field}) {
+            expect($disk->exists($site->{$field}))->toBeTrue("Missing site media: {$site->{$field}}");
+        }
+    }
+
+    foreach (Section::all() as $section) {
+        expect($disk->exists($section->icon))->toBeTrue("Missing section icon: {$section->icon}");
+    }
+
+    foreach (Highlight::all() as $highlight) {
+        expect($disk->exists($highlight->image))->toBeTrue("Missing highlight image: {$highlight->image}");
+    }
+
+    foreach (Project::all() as $project) {
+        foreach (Project::MEDIA as $field) {
+            expect($disk->exists($project->{$field}))->toBeTrue("Missing project media: {$project->{$field}}");
+        }
+    }
+
+    foreach (Service::all() as $service) {
+        expect($disk->exists($service->icon))->toBeTrue("Missing service icon: {$service->icon}");
+    }
+});

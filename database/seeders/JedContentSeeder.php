@@ -11,11 +11,15 @@ use App\Models\Section;
 use App\Models\Service;
 use App\Models\SiteSetting;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 
 class JedContentSeeder extends Seeder
 {
     public function run(): void
     {
+        $this->seedMedia();
+
         SiteSetting::query()->updateOrCreate(
             ['id' => 1],
             [
@@ -388,6 +392,33 @@ class JedContentSeeder extends Seeder
                     'sort_order' => $index + 1,
                 ])
             );
+        }
+    }
+
+    private function seedMedia(): void
+    {
+        $mediaRoot = database_path('seeders/media');
+
+        if (! File::isDirectory($mediaRoot)) {
+            return;
+        }
+
+        $disk = Storage::disk('public');
+
+        foreach (File::allFiles($mediaRoot) as $file) {
+            $relativePath = str_replace('\\', '/', $file->getRelativePathname());
+
+            if (! $disk->exists($relativePath)) {
+                $stream = fopen($file->getPathname(), 'rb');
+
+                if ($stream !== false) {
+                    try {
+                        $disk->writeStream($relativePath, $stream);
+                    } finally {
+                        fclose($stream);
+                    }
+                }
+            }
         }
     }
 }
