@@ -1,0 +1,65 @@
+stages:
+  - build
+  - test
+
+default:
+  interruptible: true
+
+variables:
+  DOCKER_DRIVER: overlay2
+  DOCKER_TLS_CERTDIR: "/certs"
+
+# Builds the production PHP-FPM image and the nginx image, then pushes both.
+build:images:
+  stage: build
+  image: docker:27
+  services:
+    - docker:27-dind
+  before_script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+  script:
+    - docker build --target production
+        -t "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+        -t "$CI_REGISTRY_IMAGE:latest" .
+    - docker build --target web
+        -t "$CI_REGISTRY_IMAGE/web:$CI_COMMIT_SHORT_SHA"
+        -t "$CI_REGISTRY_IMAGE/web:latest" .
+    - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE:latest"
+    - docker push "$CI_REGISTRY_IMAGE/web:$CI_COMMIT_SHORT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE/web:latest"
+  rules:
+    - if: $CI_COMMIT_BRANCH
+
+# Same Pest suite the app ships with, pointed at MySQL instead of the
+# :memory: SQLite default in phpunit.xml (PHPUnit's <env> does not override
+# variables that are already set).
+test:pest:
+  stage: test
+  image: php:8.4-cli
+  services:
+    - name: mysql:8.4
+      alias: mysql
+  variables:
+    MYSQL_DATABASE: baseplate2
+    MYSQL_USER: cdn
+    MYSQL_PASSWORD: secret
+    MYSQL_ROOT_PASSWORD: rootsecret
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    DB_DATABASE: baseplate2
+    DB_USERNAME: cdn
+    DB_PASSWORD: secret
+  cache:
+    key: composer-$CI_COMMIT_REF_SLUG
+    paths:
+      - vendor/
+  before_script:
+    - apt-get update -qq
+    - apt-get install -yqq --no-install-recommends libonig-dev unzip git
+    - docker-php-ext-install -j"$(nproc)" pdo_mysql mbstring
+    - curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer
+    - composer install --no-interaction --no-progress --prefer-dist
+  script:
+    - php artisan test --compact

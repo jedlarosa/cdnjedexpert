@@ -1,0 +1,65 @@
+name: cdn-prod
+
+# The only stack: nginx -> PHP-FPM (OPcache, non-root) -> MySQL.
+# Same file locally and on the server (see aapanel.md):
+#   docker compose up -d --build   ->   http://localhost:8080
+# Only nginx publishes a port; the database is internal to the compose network.
+services:
+  app:
+    build:
+      context: .
+      target: production
+    image: cdn-app:prod
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      # Uploaded profile pictures must be readable by nginx too.
+      - storage-public:/var/www/html/storage/app/public
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@fsockopen(\"127.0.0.1\", 9000) ? 0 : 1);'"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  web:
+    build:
+      context: .
+      target: web
+    image: cdn-web:prod
+    restart: unless-stopped
+    ports:
+      - "${PROD_APP_PORT:-8080}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+    volumes:
+      - storage-public:/var/www/html/storage/app/public
+
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-baseplate2}
+      MYSQL_USER: ${DB_USERNAME:-cdn}
+      MYSQL_PASSWORD: ${DB_PASSWORD:-secret}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootsecret}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+volumes:
+  db-data:
+  storage-public:
